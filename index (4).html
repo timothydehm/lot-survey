@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lot Survey</title>
+<style>
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#141414;color:#eee}
+main{padding:16px;max-width:600px;margin:auto}
+button{font:inherit;padding:12px 14px;border:0;border-radius:8px;background:#333;color:#eee}
+button.go{background:#2f7d4f}button:disabled{opacity:.4}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+canvas#plan{width:100%;aspect-ratio:1;background:#1e1e1e;border-radius:8px}
+#overlay{display:none;position:fixed;inset:0}
+#overlay.on{display:block}
+#top{position:absolute;top:36px;left:12px;right:12px;background:#000a;padding:10px;border-radius:8px}
+#cross{position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-17px;border:2px solid #fff;border-radius:50%}
+#cross:after{content:"";position:absolute;left:13px;top:13px;width:4px;height:4px;background:#fff}
+#cross.ok{border-color:#4f8}
+#bot{position:absolute;bottom:40px;left:12px;right:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#drop{grid-column:1/-1;padding:22px}
+</style></head><body>
+<main id="home">
+<h2>Lot Survey (test build)</h2>
+<p>Point 1 is your zero. Walk, aim at the ground, tap <b>Drop point</b>. Finish by aiming at point 1 again and tapping <b>Close loop</b>.</p>
+<div class="row"><button class="go" id="start">Start new survey</button></div>
+<div id="msg"></div>
+<canvas id="plan" width="900" height="900"></canvas>
+<div class="row"><label>Contour interval <select id="ci"><option>0.25</option><option selected>0.5</option><option>1</option><option>2</option></select> ft</label></div>
+<div id="stats"></div>
+<div class="row"><button id="csv">Export CSV</button><button id="dxf">Export DXF</button></div>
+</main>
+<div id="overlay">
+<div id="top">Move the phone slowly to find the ground</div>
+<div id="cross"></div>
+<div id="bot"><button class="go" id="drop" disabled>Drop point</button>
+<button id="close">Close loop</button><button id="undo">Undo</button>
+<button id="mode">Method: hit test</button><button id="done">Done</button></div>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), FT=3.280839895, KEY="lotsurvey.v1";
+let S={pts:[],closure:null};
+try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+/* ---------- survey math (metres, x east-ish, y forward, z up) ---------- */
+function adjusted(){
+  const p=S.pts, c=S.closure; if(!c) return p;
+  const d=[0]; for(let i=1;i<p.length;i++) d[i]=d[i-1]+Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y);
+  const n=p.length-1, total=d[n]+Math.hypot(c.at.x-p[n].x,c.at.y-p[n].y)||1;
+  return p.map((q,i)=>({...q,x:q.x-c.dx*d[i]/total,y:q.y-c.dy*d[i]/total,z:q.z-c.dz*d[i]/total}));
+}
+const feet=()=>{const a=adjusted();return a.map(q=>({x:(q.x-a[0].x)*FT,y:(q.y-a[0].y)*FT,z:(q.z-a[0].z)*FT,src:q.src}))};
+
+/* Bowyer-Watson triangulation */
+function triangulate(P){
+  if(P.length<3) return [];
+  const xs=P.map(p=>p.x),ys=P.map(p=>p.y);
+  const m=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),1)*50;
+  const cx=(Math.max(...xs)+Math.min(...xs))/2, cy=(Math.max(...ys)+Math.min(...ys))/2, n=P.length;
+  const V=P.concat([{x:cx-m,y:cy-m},{x:cx+m,y:cy-m},{x:cx,y:cy+m}]);
+  const inCircle=(t,p)=>{
+    const [a,b,c]=t.map(i=>V[i]);
+    const ax=a.x-p.x,ay=a.y-p.y,bx=b.x-p.x,by=b.y-p.y,qx=c.x-p.x,qy=c.y-p.y;
+    const det=(ax*ax+ay*ay)*(bx*qy-qx*by)-(bx*bx+by*by)*(ax*qy-qx*ay)+(qx*qx+qy*qy)*(ax*by-bx*ay);
+    const o=(b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y);
+    return o>0?det>0:det<0;
+  };
+  let T=[[n,n+1,n+2]];
+  for(let i=0;i<n;i++){
+    const bad=T.filter(t=>inCircle(t,V[i])), E=new Map();
+    for(const t of bad) for(let k=0;k<3;k++){
+      const e=[t[k],t[(k+1)%3]], key=[...e].sort((a,b)=>a-b).join();
+      E.has(key)?E.set(key,null):E.set(key,e);
+    }
+    T=T.filter(t=>!bad.includes(t));
+    for(const e of E.values()) if(e) T.push([e[0],e[1],i]);
+  }
+  return T.filter(t=>t.every(i=>i<n));
+}
+function contours(P,T,step){
+  const out=[];
+  for(const t of T){
+    const v=t.map(i=>P[i]), lo=Math.min(...v.map(p=>p.z)), hi=Math.max(...v.map(p=>p.z));
+    for(let k=Math.ceil(lo/step);k*step<=hi;k++){
+      const L=k*step, seg=[];
+      for(let e=0;e<3;e++){const a=v[e],b=v[(e+1)%3];
+        if((a.z<L)!==(b.z<L)){const f=(L-a.z)/(b.z-a.z);seg.push({x:a.x+f*(b.x-a.x),y:a.y+f*(b.y-a.y)})}}
+      if(seg.length===2) out.push({z:L,a:seg[0],b:seg[1]});
+    }
+  }
+  return out;
+}
+
+/* ---------- preview + export ---------- */
+function draw(){
+  const g=$("plan").getContext("2d"); g.clearRect(0,0,900,900);
+  if(!S.pts.length){$("stats").textContent="No points yet.";return}
+  const P=feet(), xs=P.map(p=>p.x), ys=P.map(p=>p.y), zs=P.map(p=>p.z);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const k=800/Math.max(x1-x0,y1-y0,1);
+  const X=x=>450+(x-(x0+x1)/2)*k, Y=y=>450-(y-(y0+y1)/2)*k;
+  g.lineWidth=2;g.font="22px system-ui";g.fillStyle="#ddd";
+  for(const s of contours(P,triangulate(P),+$("ci").value)){
+    g.strokeStyle="#7fb98f";g.beginPath();g.moveTo(X(s.a.x),Y(s.a.y));g.lineTo(X(s.b.x),Y(s.b.y));g.stroke();
+  }
+  P.forEach((p,i)=>{g.fillStyle=i?"#ddd":"#f90";g.beginPath();g.arc(X(p.x),Y(p.y),6,0,7);g.fill();g.fillText(p.z.toFixed(1),X(p.x)+9,Y(p.y)-7)});
+  let t=`${P.length} points. Relief ${(Math.max(...zs)-Math.min(...zs)).toFixed(2)} ft. Plan is ${(x1-x0).toFixed(0)} × ${(y1-y0).toFixed(0)} ft.`;
+  const c=S.closure;
+  t+=c?` Loop error before correction: ${(Math.hypot(c.dx,c.dy)*FT).toFixed(2)} ft horizontal, ${(c.dz*FT).toFixed(2)} ft vertical.`:" Loop not closed.";
+  $("stats").textContent=t;
+}
+function download(name,text){
+  if(!S.pts.length) return;
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));a.download=name;a.click();
+}
+const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,"-");
+const toCSV=()=>"point,x_ft,y_ft,z_ft,method\n"+feet().map((p,i)=>`${i+1},${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)},${p.src}`).join("\n");
+const toDXF=()=>["0","SECTION","2","ENTITIES",...feet().flatMap(p=>["0","POINT","8","SURVEY","10",p.x.toFixed(3),"20",p.y.toFixed(3),"30",p.z.toFixed(3)]),"0","ENDSEC","0","EOF",""].join("\n");
+$("csv").onclick=()=>download(`lot-${stamp()}.csv`,toCSV());
+$("dxf").onclick=()=>download(`lot-${stamp()}.dxf`,toDXF());
+$("ci").onchange=draw;
+
+/* ---------- AR ---------- */
+let session,space,hitSource,gl,prog,buf,aim=null,useDepth=false,note="",noteUntil=0;
+const say=t=>{note=t;noteUntil=performance.now()+4000};
+
+function initGL(){
+  const c=document.createElement("canvas");gl=c.getContext("webgl",{xrCompatible:true,alpha:true});
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+  prog=gl.createProgram();
+  gl.attachShader(prog,sh(gl.VERTEX_SHADER,"attribute vec3 p;uniform mat4 P,V;void main(){gl_Position=P*V*vec4(p,1.);gl_PointSize=18.;}"));
+  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,"precision mediump float;void main(){if(length(gl_PointCoord-.5)>.5)discard;gl_FragColor=vec4(1.,.6,0.,1.);}"));
+  gl.linkProgram(prog);buf=gl.createBuffer();
+}
+
+$("start").onclick=async()=>{
+  if(!navigator.xr||!await navigator.xr.isSessionSupported("immersive-ar")){
+    $("msg").textContent="AR isn't available here. Open this page over https in Chrome on an ARCore phone, with Google Play Services for AR installed.";return}
+  if(S.pts.length&&!confirm("This erases the current survey. Export it first if you need it. Continue?"))return;
+  try{
+    session=await navigator.xr.requestSession("immersive-ar",{requiredFeatures:["hit-test","dom-overlay"],
+      optionalFeatures:["depth-sensing"],domOverlay:{root:$("overlay")},
+      depthSensing:{usagePreference:["cpu-optimized"],dataFormatPreference:["luminance-alpha","float32"]}});
+    initGL();
+    session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});
+    space=await session.requestReferenceSpace("local");
+    space.addEventListener("reset",()=>say("Tracking reset. Points may have shifted; re-survey to be safe."));
+    const viewer=await session.requestReferenceSpace("viewer");
+    hitSource=await session.requestHitTestSource({space:viewer,entityTypes:["point","plane"]});
+  }catch(e){$("msg").textContent="Could not start AR: "+e.message;if(session)session.end();return}
+  S={pts:[],closure:null};save();useDepth=false;$("mode").textContent="Method: hit test";
+  $("overlay").classList.add("on");$("home").style.display="none";
+  session.addEventListener("end",()=>{session=null;aim=null;$("overlay").classList.remove("on");$("home").style.display="";draw()});
+  session.requestAnimationFrame(tick);
+};
+
+function depthPoint(frame,view){
+  if(!frame.getDepthInformation) return null;
+  try{
+    const info=frame.getDepthInformation(view); if(!info) return null;
+    const d=info.getDepthInMeters(.5,.5); if(!(d>0.2&&d<8)) return null;
+    const P=view.projectionMatrix, M=view.transform.matrix;
+    const v=[P[8]*d/P[0],P[9]*d/P[5],-d];
+    return [0,1,2].map(r=>M[r]*v[0]+M[4+r]*v[1]+M[8+r]*v[2]+M[12+r]);
+  }catch(e){return null}
+}
+
+function tick(time,frame){
+  if(!session) return;
+  session.requestAnimationFrame(tick);
+  const layer=session.renderState.baseLayer;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const pose=frame.getViewerPose(space); aim=null;
+  if(pose&&!pose.emulatedPosition){
+    let w=null;
+    if(useDepth) w=depthPoint(frame,pose.views[0]);
+    else{const h=frame.getHitTestResults(hitSource)[0];const hp=h&&h.getPose(space);if(hp){const q=hp.transform.position;w=[q.x,q.y,q.z]}}
+    if(w) aim={x:w[0],y:-w[2],z:w[1],src:useDepth?"depth":"hit"};
+    const data=new Float32Array(S.pts.flatMap(p=>[p.x,p.z,-p.y]));
+    gl.useProgram(prog);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
+    const a=gl.getAttribLocation(prog,"p");gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
+    for(const view of pose.views){
+      const vp=layer.getViewport(view);gl.viewport(vp.x,vp.y,vp.width,vp.height);
+      gl.uniformMatrix4fv(gl.getUniformLocation(prog,"P"),false,view.projectionMatrix);
+      gl.uniformMatrix4fv(gl.getUniformLocation(prog,"V"),false,view.transform.inverse.matrix);
+      gl.drawArrays(gl.POINTS,0,data.length/3);
+    }
+  }
+  $("drop").disabled=!aim||!!S.closure;$("cross").className=aim?"ok":"";
+  let t=!pose||pose.emulatedPosition?"Tracking lost. Slow down and aim at textured ground.":!aim?(useDepth?"No depth here. Move the phone side to side, or switch method.":"Looking for ground…"):`${S.pts.length} points`;
+  if(aim&&S.pts.length) t+=` · aim is ${((aim.z-S.pts[0].z)*FT).toFixed(2)} ft from point 1`;
+  if(S.closure) t+=" · loop closed, tap Done";
+  if(performance.now()<noteUntil) t=note;
+  if($("top").textContent!==t) $("top").textContent=t;
+}
+
+$("drop").onclick=()=>{if(aim&&!S.closure){S.pts.push({...aim});save();navigator.vibrate&&navigator.vibrate(30)}};
+$("close").onclick=()=>{
+  if(S.closure) return;
+  if(!aim||S.pts.length<3){say("Need at least 3 points, then aim at point 1.");return}
+  const p=S.pts[0], c={dx:aim.x-p.x,dy:aim.y-p.y,dz:aim.z-p.z,at:{...aim}};
+  if(Math.hypot(c.dx,c.dy)>2){say("That's over 6 ft from point 1. Aim at your starting mark.");return}
+  S.closure=c;save();
+};
+$("undo").onclick=()=>{S.closure?S.closure=null:S.pts.pop();save()};
+$("mode").onclick=()=>{useDepth=!useDepth;$("mode").textContent="Method: "+(useDepth?"depth":"hit test")};
+$("done").onclick=()=>session&&session.end();
+draw();
+</script></body></html>
