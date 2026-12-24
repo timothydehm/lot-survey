@@ -1,31 +1,38 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Lot Survey v2</title>
+<title>Lot Survey v3</title>
 <style>
+*{box-sizing:border-box}
 body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#141414;color:#eee}
 main{padding:16px;max-width:600px;margin:auto}
-button{font:inherit;padding:12px 14px;border:0;border-radius:8px;background:#333;color:#eee}
-button.go{background:#2f7d4f}button:disabled{opacity:.4}
+button{font:inherit;padding:12px 14px;border:0;border-radius:8px;background:#333;color:#eee;touch-action:manipulation}
+button.go{background:#2f7d4f}button.sel{background:#f90;color:#000}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 canvas#plan{width:100%;aspect-ratio:1;background:#1e1e1e;border-radius:8px}
-#overlay{display:none;position:fixed;inset:0}
+select,input{font:inherit;background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:6px;min-width:0}
+.pt{display:flex;gap:6px;margin:6px 0;align-items:center}input.note{flex:1}input.dbh{width:56px}
+#overlay{display:none;position:fixed;inset:0;user-select:none;-webkit-user-select:none}
 #overlay.on{display:block}
-#top{position:absolute;top:36px;left:12px;right:12px;background:#000a;padding:10px;border-radius:8px}
-#cross{position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-17px;border:2px solid #fff;border-radius:50%}
+#head{position:absolute;top:32px;left:8px;right:8px}
+#tools{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+#tools button{padding:11px 2px;font-size:14px;background:#222d}
+#tools button.sel{background:#f90}
+#top{margin-top:8px;background:#000b;padding:10px;border-radius:8px;min-height:44px}
+#cross{position:absolute;top:50%;left:50%;width:34px;height:34px;margin:-17px;border:2px solid #fff;border-radius:50%}
 #cross:after{content:"";position:absolute;left:13px;top:13px;width:4px;height:4px;background:#fff}
 #cross.ok{border-color:#4f8}
-#bot{position:absolute;bottom:28px;left:8px;right:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#bot button{padding:9px 4px;font-size:14px}
-#bot #drop{grid-column:1/-1;padding:16px;font-size:17px}
-#types{grid-column:1/-1;display:flex;gap:6px;overflow-x:auto}
-#types button{flex:none;padding:8px 10px}button.sel{background:#f90;color:#000}
-#dbhrow{grid-column:1/-1;display:none;justify-content:center;align-items:center;gap:12px;background:#000a;border-radius:8px;padding:4px}
-select,input{font:inherit;background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:6px;min-width:0}
-#list div.pt{display:flex;gap:6px;margin:6px 0;align-items:center}#list input.note{flex:1}#list input.dbh{width:56px}
+#bot{position:absolute;bottom:24px;left:8px;right:8px}
+#ctx{display:flex;gap:10px;justify-content:center;align-items:center;min-height:48px}
+#ctx button{flex:1;background:#345}#ctx .step{flex:0 0 56px;font-size:20px}#ctx span{background:#000b;padding:10px;border-radius:8px}
+#types{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0 22px}
+#types button{padding:14px 2px;font-size:15px}
+#cap{width:100%;height:150px;font-size:24px;font-weight:600;border-radius:18px;background:#2f7d4f}
+#cap.off{background:#2a3a30;color:#9a9}#cap.busy{background:#a66a00}#cap.close{background:#a03aa0}
 </style></head><body>
 <main id="home">
-<h2>Lot Survey v2</h2>
-<p>Point 1 is your first control point: a permanent mark. Shoot other control points early. To check drift, aim at any control point again and tap <b>Check control</b>. Finish with a check on point 1.</p>
+<h2>Lot Survey v3</h2>
+<p>Point 1 is a permanent mark you can find again. Finish by choosing <b>Control</b>, aiming at it and tapping <b>Check control</b>.</p>
 <div class="row"><button class="go" id="start">Start new survey</button></div>
 <div id="msg"></div>
 <canvas id="plan" width="900" height="900"></canvas>
@@ -35,30 +42,38 @@ select,input{font:inherit;background:#222;color:#eee;border:1px solid #444;borde
 <h3>Measure between two points</h3>
 <div class="row"><select id="ma"></select><select id="mb"></select></div><div id="mout"></div>
 <div class="row"><button id="csv">Export CSV</button><button id="dxf">Export DXF</button><button id="svg">Export SVG</button></div>
+<h3>Lines and shapes</h3><div id="llist"></div>
 <h3>Points</h3><div id="list"></div>
 </main>
 <div id="overlay">
-<div id="top">Move the phone slowly to find the ground</div>
+<div id="head"><div id="tools"><button id="undo">Undo</button><button id="meas">Measure</button><button id="multi">Multi-shot</button><button id="mode">Depth</button><button id="done">Done</button></div>
+<div id="top">Move the phone slowly to find the ground</div></div>
 <div id="cross"></div>
-<div id="bot">
-<div id="types"></div>
-<div id="dbhrow"><button id="dm">−</button><span id="dv"></span><button id="dp">+</button></div>
-<button class="go" id="drop" disabled>Drop point</button>
-<button id="check">Check control</button><button id="meas">Measure</button>
-<button id="brk">New line</button><button id="shut">Close shape</button>
-<button id="undo">Undo</button><button id="mode">Method: hit test</button>
-<button id="done">Done</button></div>
+<div id="bot"><div id="ctx"></div><div id="types"></div><button id="cap" class="off">Capture</button></div>
 </div>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), FT=3.280839895, KEY="lotsurvey.v2";
-const TYPES=["control","ground","tree","corner","building","fence","edge","outline","other"];
-const LINES=["building","fence","edge","outline"];
-const COLOR={control:"#f90",ground:"#ddd",tree:"#5c6",corner:"#f55",building:"#7af",fence:"#c9a",edge:"#cc6",outline:"#f7f",other:"#999"};
-const fresh=()=>({pts:[],checks:[],hist:[],line:1});
+const TYPES=["ground","line","tree","control","other"];
+const KINDS=["line","building","room","pavement","fence","bed"];
+const COLOR={control:"#f90",ground:"#ddd",tree:"#5c6",other:"#999",line:"#f7f",building:"#7af",room:"#7af",pavement:"#cc6",fence:"#c9a",bed:"#9c6"};
+const fresh=()=>({v:3,pts:[],checks:[],hist:[],line:1,open:null,kinds:{}});
+/* surveys saved by v2 used a type per line kind */
+function migrate(o){
+  if(o.v===3) return o;
+  const map={building:"building",fence:"fence",edge:"pavement",outline:"line"},ids={},n=fresh();
+  n.checks=o.checks||[];n.hist=(o.hist||[]).map(h=>({k:h}));
+  n.pts=(o.pts||[]).map(p=>{
+    if(map[p.type]){const key=p.type+p.line;ids[key]||=n.line++;n.kinds[ids[key]]=map[p.type];return {...p,type:"line",line:ids[key]}}
+    if(p.type==="corner") return {...p,type:"other",note:p.note||"corner"};
+    return p;
+  });
+  return n;
+}
 let S=fresh();
-try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o)S=migrate(o)}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const kind=p=>p.type==="line"?(S.kinds[p.line]||"line"):p.type;
 
 /* ---------- survey math (metres, x east-ish, y forward, z up) ----------
    Each check says how far tracking had drifted at that moment. Drift is spread
@@ -79,10 +94,34 @@ function adjusted(){
   }
   return P.map((p,i)=>{const D=at(d[i]);return {...p,x:p.x-D.x,y:p.y-D.y,z:p.z-D.z}});
 }
-const feet=()=>{const a=adjusted();return a.map((q,i)=>({...q,id:i+1,x:(q.x-a[0].x)*FT,y:(q.y-a[0].y)*FT,z:(q.z-a[0].z)*FT}))};
-const lines=P=>{const L={};for(const p of P) if(LINES.includes(p.type)) (L[p.type+":"+p.line]||=[]).push(p);
-  return Object.values(L).map(v=>({type:v[0].type,closed:v[0].closed&&v.length>2,v}))};
+const feet=()=>{const a=adjusted();return a.map((q,i)=>({...q,id:i+1,kind:kind(S.pts[i]),x:(q.x-a[0].x)*FT,y:(q.y-a[0].y)*FT,z:(q.z-a[0].z)*FT}))};
+const lines=P=>{const L={};for(const p of P) if(p.type==="line") (L[p.line]||=[]).push(p);
+  return Object.values(L).map(v=>({id:v[0].line,kind:v[0].kind,closed:!!v[0].closed&&v.length>2,v}))};
 const area=v=>Math.abs(v.reduce((s,p,i)=>{const q=v[(i+1)%v.length];return s+p.x*q.y-q.x*p.y},0))/2;
+const length=l=>l.v.reduce((s,p,i)=>{const q=l.v[i+1]||(l.closed?l.v[0]:p);return s+Math.hypot(q.x-p.x,q.y-p.y)},0);
+
+/* mean of the steadiest 60% of samples; spread = farthest one kept */
+function steady(A){
+  const n=A[0].length, med=[...Array(n)].map((_,k)=>{const v=A.map(a=>a[k]).sort((a,b)=>a-b);return v[v.length>>1]});
+  const d=(a,b)=>Math.hypot(...a.map((v,k)=>v-b[k]));
+  const keep=[...A].sort((a,b)=>d(a,med)-d(b,med)).slice(0,Math.max(3,Math.ceil(A.length*.6)));
+  const mean=med.map((_,k)=>keep.reduce((s,a)=>s+a[k],0)/keep.length);
+  return {mean,spread:Math.max(...keep.map(a=>d(a,mean)))};
+}
+/* least-squares meeting point of sight lines {o,d}, d unit length */
+function intersect(R){
+  const M=[[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  for(const {o,d} of R) for(let i=0;i<3;i++) for(let j=0;j<3;j++){const a=(i===j)-d[i]*d[j];M[i][j]+=a;M[i][3]+=a*o[j]}
+  for(let c=0;c<3;c++){
+    let p=c;for(let r=c+1;r<3;r++) if(Math.abs(M[r][c])>Math.abs(M[p][c])) p=r;
+    [M[c],M[p]]=[M[p],M[c]]; if(Math.abs(M[c][c])<1e-9) return null;
+    for(let r=0;r<3;r++) if(r!==c){const f=M[r][c]/M[c][c];for(let k=c;k<4;k++) M[r][k]-=f*M[c][k]}
+  }
+  const p=M.map((r,i)=>r[3]/r[i]); let miss=0,ang=0,front=true;
+  for(const {o,d} of R){const v=p.map((x,i)=>x-o[i]),t=v[0]*d[0]+v[1]*d[1]+v[2]*d[2];if(t<=0)front=false;miss=Math.max(miss,Math.hypot(...v.map((x,i)=>x-t*d[i])))}
+  for(let i=0;i<R.length;i++) for(let j=0;j<i;j++){const c=R[i].d.reduce((s,x,k)=>s+x*R[j].d[k],0);ang=Math.max(ang,Math.acos(Math.min(1,Math.abs(c)))*180/Math.PI)}
+  return {p,miss,ang,front};
+}
 
 /* Bowyer-Watson triangulation */
 function triangulate(P){
@@ -124,6 +163,7 @@ function contours(P,T,step){
   return out;
 }
 
+
 /* ---------- preview + export ---------- */
 function measureOut(){
   const P=feet(),a=P[$("ma").value],b=P[$("mb").value];
@@ -133,10 +173,10 @@ function draw(){
   const g=$("plan").getContext("2d"); g.clearRect(0,0,900,900);
   const P=feet();
   for(const [id,def] of [["ma",0],["mb",1]]){
-    $(id).innerHTML=P.map((p,i)=>`<option value="${i}">${p.id} ${p.type}</option>`).join("");
+    $(id).innerHTML=P.map((p,i)=>`<option value="${i}">${p.id} ${p.kind}</option>`).join("");
     if(P.length) $(id).value=String(Math.min(def,P.length-1));
   }
-  measureOut(); list(P);
+  measureOut(); lineList(P); list(P);
   if(!P.length){$("stats").textContent="No points yet.";return}
   const xs=P.map(p=>p.x), ys=P.map(p=>p.y), zs=P.map(p=>p.z);
   const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
@@ -144,35 +184,46 @@ function draw(){
   const X=x=>450+(x-(x0+x1)/2)*k, Y=y=>450-(y-(y0+y1)/2)*k;
   g.lineWidth=2;g.font="22px system-ui";
   if($("showc").checked){
-    const G=P.filter(p=>p.type!=="other"&&p.type!=="outline");
+    const G=P.filter(p=>p.kind!=="other"&&p.kind!=="line");
     for(const s of contours(G,triangulate(G),+$("ci").value)){
       g.strokeStyle="#575";g.beginPath();g.moveTo(X(s.a.x),Y(s.a.y));g.lineTo(X(s.b.x),Y(s.b.y));g.stroke();
     }
   }
-  const areas=[];
   for(const l of lines(P)){
-    g.strokeStyle=COLOR[l.type];g.lineWidth=4;g.beginPath();
+    g.strokeStyle=COLOR[l.kind];g.lineWidth=4;g.beginPath();
     l.v.forEach((p,i)=>i?g.lineTo(X(p.x),Y(p.y)):g.moveTo(X(p.x),Y(p.y)));
-    if(l.closed){g.closePath();areas.push(`${l.type} shape ${area(l.v).toFixed(0)} sq ft`)}
+    if(l.closed) g.closePath();
     g.stroke();
   }
   for(const p of P){
-    g.fillStyle=g.strokeStyle=COLOR[p.type];g.lineWidth=2;
+    g.fillStyle=g.strokeStyle=COLOR[p.kind];g.lineWidth=2;
     g.beginPath();g.arc(X(p.x),Y(p.y),6,0,7);g.fill();
     if(p.type==="tree"){g.beginPath();g.arc(X(p.x),Y(p.y),Math.max(10,p.dbh/24*k),0,7);g.stroke()}
     g.fillText(p.id,X(p.x)+9,Y(p.y)-7);
   }
   let t=`${P.length} points. Relief ${(Math.max(...zs)-Math.min(...zs)).toFixed(2)} ft. Extent ${(x1-x0).toFixed(0)} × ${(y1-y0).toFixed(0)} ft.`;
-  if(areas.length) t+=" "+areas.join(", ")+".";
-  t+=S.checks.length?" Control checks (drift since start): "+S.checks.map(c=>checkText(c)).join("; ")+".":" No control checks yet.";
+  t+=S.checks.length?" Control checks (drift since start): "+S.checks.map(checkText).join("; ")+".":" No control checks yet.";
   $("stats").textContent=t;
 }
 const checkText=c=>{const r=S.pts[c.ref];return `point ${c.ref+1} ${(Math.hypot(c.at.x-r.x,c.at.y-r.y)*FT).toFixed(2)} ft horiz, ${((c.at.z-r.z)*FT).toFixed(2)} ft vert`};
+function lineList(P){
+  const box=$("llist");box.innerHTML="";
+  const L=lines(P); if(!L.length) box.textContent="None yet.";
+  for(const l of L){
+    const row=document.createElement("div");row.className="pt";
+    row.innerHTML=`<select>${KINDS.map(t=>`<option${t===l.kind?" selected":""}>${t}</option>`).join("")}</select><label><input type="checkbox"${l.closed?" checked":""}${l.v.length<3?" disabled":""}> closed</label><span></span>`;
+    row.querySelector("span").textContent=`${length(l).toFixed(1)} ft`+(l.closed?`, ${area(l.v).toFixed(0)} sq ft`:"")+` (points ${l.v.map(p=>p.id).join(", ")})`;
+    row.querySelector("select").onchange=e=>{S.kinds[l.id]=e.target.value;save();draw()};
+    row.querySelector("input").onchange=e=>{S.pts.forEach(p=>{if(p.type==="line"&&p.line===l.id)p.closed=e.target.checked});save();draw()};
+    box.appendChild(row);
+  }
+}
 function list(P){
   const box=$("list");box.innerHTML="";
   P.forEach((p,i)=>{
     const row=document.createElement("div");row.className="pt";
-    row.innerHTML=`<b>${p.id}</b><select>${TYPES.map(t=>`<option${t===p.type?" selected":""}>${t}</option>`).join("")}</select>`+
+    const opts=p.type==="line"?["line","ground","tree","control","other"]:["ground","tree","control","other"];
+    row.innerHTML=`<b>${p.id}</b><select>${opts.map(t=>`<option${t===p.type?" selected":""}>${t}</option>`).join("")}</select>`+
       (p.type==="tree"?`<input class="dbh" type="number" title="trunk diameter, inches">in`:"")+`<input class="note" placeholder="note">`;
     const sel=row.querySelector("select"),note=row.querySelector(".note"),dbh=row.querySelector(".dbh");
     note.value=S.pts[i].note||"";note.onchange=()=>{S.pts[i].note=note.value;save()};
@@ -183,24 +234,25 @@ function list(P){
 }
 function download(name,text){
   if(!S.pts.length) return;
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:name.endsWith(".svg")?"image/svg+xml":name.endsWith(".csv")?"text/csv":"application/octet-stream"}));a.download=name;a.click();
+  const type=name.endsWith(".svg")?"image/svg+xml":name.endsWith(".csv")?"text/csv":"application/octet-stream";
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();
 }
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,"-");
 const q=t=>`"${String(t||"").replace(/"/g,'""')}"`;
-const toCSV=()=>"point,type,x_ft,y_ft,z_ft,dbh_in,line,method,note\n"+feet().map(p=>
-  [p.id,p.type,p.x.toFixed(3),p.y.toFixed(3),p.z.toFixed(3),p.type==="tree"?p.dbh:"",LINES.includes(p.type)?p.line:"",p.src,q(p.note)].join(",")).join("\n");
+const toCSV=()=>"point,type,x_ft,y_ft,z_ft,dbh_in,line,method,spread_in,note\n"+feet().map(p=>
+  [p.id,p.kind,p.x.toFixed(3),p.y.toFixed(3),p.z.toFixed(3),p.type==="tree"?p.dbh:"",p.type==="line"?p.line:"",p.src,p.sd==null?"":(p.sd*FT*12).toFixed(2),q(p.note)].join(",")).join("\n");
 function toDXF(){
   const P=feet(),o=[0,"SECTION",2,"ENTITIES"],n=v=>v.toFixed(3);
   const xyz=(p,a)=>o.push(10+a,n(p.x),20+a,n(p.y),30+a,n(p.z));
   for(const p of P){
-    const layer=p.type.toUpperCase();
+    const layer=p.kind.toUpperCase();
     o.push(0,"POINT",8,layer);xyz(p,0);
     o.push(0,"TEXT",8,layer+"-LABEL");xyz({x:p.x+.3,y:p.y+.3,z:p.z},0);
     o.push(40,"0.500",1,`${p.id}${p.type==="tree"?" "+p.dbh+"in":""}${p.note?" "+p.note.replace(/[\r\n]/g," "):""}`);
     if(p.type==="tree"&&p.dbh>0){o.push(0,"CIRCLE",8,layer);xyz(p,0);o.push(40,n(p.dbh/24))}
   }
   for(const l of lines(P)) for(let i=0;i<l.v.length-(l.closed?0:1);i++){
-    o.push(0,"LINE",8,l.type.toUpperCase());xyz(l.v[i],0);xyz(l.v[(i+1)%l.v.length],1);
+    o.push(0,"LINE",8,l.kind.toUpperCase());xyz(l.v[i],0);xyz(l.v[(i+1)%l.v.length],1);
   }
   o.push(0,"ENDSEC",0,"EOF");return o.join("\n")+"\n";
 }
@@ -211,12 +263,11 @@ function toSVG(){
   const m=span*.08,x0=Math.min(...xs)-m,y1=Math.max(...ys)+m,w=w0+2*m,h=h0+2*m;
   const sc=[.25,.5,1,2,4,5,10,20,30,40,50,60,100,200].find(v=>Math.max(w,h)/v<=10)||500;
   const X=p=>(p.x-x0).toFixed(3),Y=p=>(y1-p.y).toFixed(3),e=t=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;");
-  const u=sc/72, o=[];
-  for(const t of TYPES){
-    const L=lines(P).filter(l=>l.type===t&&l.v.length>1),pts=P.filter(p=>p.type===t); if(!pts.length) continue;
+  const u=sc/72,o=[],L=lines(P);
+  for(const t of new Set(P.map(p=>p.kind))){
     o.push(`<g id="${t}" fill="none" stroke="#000" stroke-width="${u.toFixed(4)}">`);
-    for(const l of L) o.push(`<path d="M${l.v.map(p=>X(p)+" "+Y(p)).join("L")}${l.closed?"Z":""}"/>`);
-    if(!LINES.includes(t)) for(const p of pts) o.push(`<circle cx="${X(p)}" cy="${Y(p)}" r="${(t==="tree"&&p.dbh>0?p.dbh/24:2*u).toFixed(4)}"/>`);
+    for(const l of L) if(l.kind===t&&l.v.length>1) o.push(`<path d="M${l.v.map(p=>X(p)+" "+Y(p)).join("L")}${l.closed?"Z":""}"/>`);
+    for(const p of P) if(p.kind===t&&p.type!=="line") o.push(`<circle cx="${X(p)}" cy="${Y(p)}" r="${(t==="tree"&&p.dbh>0?p.dbh/24:2*u).toFixed(4)}"/>`);
     o.push("</g>");
   }
   o.push(`<g id="labels" font-family="sans-serif" font-size="${(7*u).toFixed(4)}">`);
@@ -230,25 +281,129 @@ $("dxf").onclick=()=>download(`lot-${stamp()}.dxf`,toDXF());
 $("ci").onchange=$("showc").onchange=draw;
 $("ma").onchange=$("mb").onchange=measureOut;
 
-/* ---------- AR ---------- */
-let session,space,hitSource,gl,prog,buf,aim=null,useDepth=false,note="",noteUntil=0;
-let type="control",dbh=12,measuring=false,mA=null,mB=null;
-const say=t=>{note=t;noteUntil=performance.now()+4000};
+/* ---------- capture ---------- */
+const PRE=500, POST=500, SHAKY=.08;           // ms before / after the tap; metres
+let session,space,viewer,hitSource,hitAsked,gl,prog,buf,aim=null,ray=null,useDepth=false,note="",noteUntil=0;
+let type="ground",dbh=12,measuring=false,mA=null,mB=null,multi=false,shots=[],fix=null,buf60=[],busy=null;
+const say=(t,ms=4000)=>{note=t;noteUntil=performance.now()+ms};
+const buzz=p=>navigator.vibrate&&navigator.vibrate(p||30);
+const plan=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const openPts=()=>S.open==null?[]:S.pts.filter(p=>p.type==="line"&&p.line===S.open);
+const mode=()=>S.pts.length?type:"control";
 
+/* aiming back at the first point of an open line closes it */
+function closes(p){
+  const v=openPts(); if(!p||measuring||mode()!=="line"||v.length<3) return false;
+  const size=Math.max(...v.map(a=>plan(a,v[0])));
+  return plan(p,v[0])<Math.min(.2,size*.15);
+}
+function nearControl(p){
+  let best=-1,bd=2; if(!p) return -1;
+  S.pts.forEach((c,i)=>{if(c.type==="control"&&plan(p,c)<bd){bd=plan(p,c);best=i}});
+  return best;
+}
+function closeShape(){
+  const v=openPts(); if(v.length<3){say("A shape needs at least 3 points.");return}
+  v.forEach(p=>p.closed=true);S.hist.push({k:"close",line:S.open});S.open=null;save();buzz([30,60,30]);say("Shape closed.");ui();
+}
+function endLine(){if(S.open==null)return;S.hist.push({k:"end",line:S.open});S.open=null;save();say("Line ended.");ui()}
+
+function begin(purpose,at=performance.now()){
+  if(busy) return;
+  if(multi?!ray:!aim){say("Can't see a surface there yet. Move the phone slowly.",2000);return}
+  noteUntil=0;busy={t0:at,purpose};ui();
+}
+function finish(){
+  const b=busy;busy=null;
+  const W=buf60.filter(s=>s.t>=b.t0-PRE&&s.t<=b.t0+POST);
+  if(multi){
+    const R=W.filter(s=>s.ray).map(s=>[...s.ray.o,...s.ray.d]);
+    if(R.length<5){say("Tracking dropped. Try again.");return ui()}
+    const m=steady(R).mean,n=Math.hypot(m[3],m[4],m[5]);
+    shots.push({o:m.slice(0,3),d:m.slice(3).map(v=>v/n)});
+    fix=shots.length>1?intersect(shots):null;buzz();
+    fix&&(fix.ok=fix.front&&fix.ang>=8&&fix.miss<SHAKY);
+    return ui();
+  }
+  const A=W.filter(s=>s.aim).map(s=>[s.aim.x,s.aim.y,s.aim.z]);
+  if(A.length<5){say("Lost the surface. Try again.");return ui()}
+  const {mean,spread}=steady(A);
+  if(spread>SHAKY){buzz([80,60,80]);say(`Too shaky (±${(spread*FT*12).toFixed(0)} in). Brace and try again.`);return ui()}
+  commit({x:mean[0],y:mean[1],z:mean[2],src:useDepth?"depth":"hit",sd:spread},b.purpose);
+}
+function commit(p,purpose){
+  const acc=`±${(p.sd*FT*12).toFixed(1)} in`;
+  if(purpose==="check"){
+    const ref=nearControl(p); if(ref<0){say("No control point within 6 ft.");return ui()}
+    const c={ref,after:S.pts.length,at:{x:p.x,y:p.y,z:p.z}};
+    S.checks.push(c);S.hist.push({k:"check"});save();buzz();say("Checked "+checkText(c),6000);return ui();
+  }
+  if(measuring){if(!mA||mB){mA=p;mB=null}else mB=p;buzz();return ui()}
+  if(closes(p)) return closeShape();
+  const t=mode(), first=!S.pts.length, q={...p,type:t,dbh,note:""};
+  if(t==="line"){if(S.open==null)S.open=S.line++;q.line=S.open}
+  S.pts.push(q);S.hist.push({k:"pt"});save();buzz();
+  say(`Point ${S.pts.length} saved, steady to ${acc}`,1500);
+  if(first) setType("ground"); else ui();
+}
+
+/* ---------- capture screen ---------- */
+function setType(t){type=t;ui()}
+for(const t of TYPES){const b=document.createElement("button");b.textContent=t[0].toUpperCase()+t.slice(1);b.dataset.t=t;b.onclick=()=>setType(t);$("types").appendChild(b)}
+let ctxKey="";
+function ui(){
+  const m=mode();
+  for(const b of $("types").children) b.className=!measuring&&b.dataset.t===m?"sel":"";
+  $("meas").className=measuring?"sel":"";$("multi").className=multi?"sel":"";$("mode").className=useDepth?"sel":"";
+  const v=openPts(),near=m==="control"&&S.pts.length>1&&nearControl(aim)>=0;
+  const c=[];
+  if(multi&&shots.length){if(fix&&fix.ok)c.push([`Save point (±${(fix.miss*FT*12).toFixed(1)} in)`,saveFix]);c.push(["Discard shots",()=>{shots=[];fix=null;ui()}])}
+  else if(measuring){}
+  else if(near) c.push(["Check control",()=>begin("check")]);
+  else if(m==="tree") c.push(["−",()=>{dbh=Math.max(1,dbh-1);ui()},"step"],[`Trunk ${dbh} in`],["+",()=>{dbh++;ui()},"step"]);
+  else if(v.length){if(v.length>2)c.push(["Close shape",closeShape]);c.push(["End line",endLine])}
+  const key=c.map(x=>x[0]).join("|");
+  if(key!==ctxKey){ctxKey=key;$("ctx").innerHTML="";
+    for(const [t,f,cl] of c){const b=document.createElement(f?"button":"span");b.textContent=t;if(f)b.onclick=f;if(cl)b.className=cl;$("ctx").appendChild(b)}}
+  const ready=multi?!!ray:!!aim, cl=!multi&&closes(aim);
+  const name=measuring?(!mA||mB?"Measure from here":"Measure to here"):m==="line"?(v.length?"Next line point":"Start line"):`Capture ${m}`;
+  const label=busy?"Hold still…":multi?`Shot ${shots.length+1}: ${measuring?"measure":m}`:cl?"Close shape":name;
+  if($("cap").textContent!==label) $("cap").textContent=label;
+  $("cap").className=busy?"busy":!ready?"off":cl?"close":"";
+}
+function saveFix(){
+  if(!fix||!fix.ok) return;
+  const w=fix.p;shots=[];const f=fix;fix=null;
+  commit({x:w[0],y:-w[2],z:w[1],src:"multi",sd:f.miss});
+}
+function reset(){shots=[];fix=null;busy=null;buf60=[]}
+$("cap").onpointerdown=e=>{e.preventDefault();begin("point")};
+$("meas").onclick=()=>{measuring=!measuring;mA=mB=null;reset();ui()};
+$("multi").onclick=()=>{multi=!multi;reset();if(multi)say("Aim at one corner, capture. Step to the side, aim at the same corner, capture again.",7000);ui()};
+$("mode").onclick=()=>{useDepth=!useDepth;reset();ui()};
+$("done").onclick=()=>session&&session.end();
+$("undo").onclick=()=>{
+  if(shots.length){shots.pop();fix=shots.length>1?intersect(shots):null;fix&&(fix.ok=fix.front&&fix.ang>=8&&fix.miss<SHAKY);say("Removed last shot");return ui()}
+  const h=S.hist.pop(); if(!h){say("Nothing to undo");return}
+  if(h.k==="check") S.checks.pop();
+  else if(h.k==="pt"){S.pts.pop();if(!openPts().length)S.open=null}
+  else{S.open=h.line;openPts().forEach(p=>p.closed=false)}
+  save();say({check:"Removed last check",pt:"Removed last point",close:"Shape reopened",end:"Line reopened"}[h.k]);ui();
+};
+
+/* ---------- AR ---------- */
 function initGL(){
   const c=document.createElement("canvas");gl=c.getContext("webgl",{xrCompatible:true,alpha:true});
   const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
   prog=gl.createProgram();
-  gl.attachShader(prog,sh(gl.VERTEX_SHADER,"attribute vec3 p;uniform mat4 P,V;void main(){gl_Position=P*V*vec4(p,1.);gl_PointSize=18.;}"));
-  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,"precision mediump float;void main(){if(length(gl_PointCoord-.5)>.5)discard;gl_FragColor=vec4(1.,.6,0.,1.);}"));
+  gl.attachShader(prog,sh(gl.VERTEX_SHADER,"attribute vec3 p;uniform mat4 P,V;void main(){gl_Position=P*V*vec4(p,1.);gl_PointSize=20.;}"));
+  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,"precision mediump float;uniform vec4 C;uniform float D;void main(){if(D>.5&&length(gl_PointCoord-.5)>.5)discard;gl_FragColor=C;}"));
   gl.linkProgram(prog);buf=gl.createBuffer();
 }
-
 let armed=false;
 function disarm(){armed=false;$("start").textContent="Start new survey"}
 $("start").onclick=async()=>{
-  if(!navigator.xr){
-    $("msg").textContent="AR isn't available here. Open this page over https in Chrome on an ARCore phone, with Google Play Services for AR installed.";return}
+  if(!navigator.xr){$("msg").textContent="AR isn't available here. Open this page over https in Chrome on an ARCore phone, with Google Play Services for AR installed.";return}
   if(S.pts.length&&!armed){armed=true;$("start").textContent="Tap again to erase and start";setTimeout(disarm,4000);return}
   disarm();
   try{
@@ -259,94 +414,83 @@ $("start").onclick=async()=>{
     session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});
     space=await session.requestReferenceSpace("local");
     space.addEventListener("reset",()=>say("Tracking reset. Points may have shifted; re-survey to be safe."));
-    const viewer=await session.requestReferenceSpace("viewer");
-    hitSource=await session.requestHitTestSource({space:viewer,entityTypes:["point","plane"]});
+    viewer=await session.requestReferenceSpace("viewer");
   }catch(e){$("msg").textContent="Could not start AR: "+e.message;if(session)session.end();return}
-  S=fresh();save();useDepth=false;setType("control");setMeasure(false);$("mode").textContent="Method: hit test";
+  $("msg").textContent="";
+  S=fresh();save();type="ground";useDepth=measuring=multi=false;mA=mB=hitSource=null;hitAsked=false;reset();ui();
   $("overlay").classList.add("on");$("home").style.display="none";
-  session.addEventListener("end",()=>{session=null;aim=null;$("overlay").classList.remove("on");$("home").style.display="";draw()});
+  session.addEventListener("end",()=>{session=null;aim=ray=null;S.open=null;save();$("overlay").classList.remove("on");$("home").style.display="";draw()});
   session.requestAnimationFrame(tick);
 };
-
-function depthPoint(frame,view){
+/* send the hit test through the crosshair itself; the lens centre can sit slightly off the screen centre */
+async function askHit(P){
+  hitAsked=true;const s=session,o={space:viewer,entityTypes:["point","plane"]};
+  try{hitSource=await s.requestHitTestSource({...o,offsetRay:new XRRay({x:0,y:0,z:0,w:1},{x:P[8]/P[0],y:P[9]/P[5],z:-1,w:0})})}
+  catch(e){try{hitSource=await s.requestHitTestSource(o)}catch(e2){say("Surface detection failed: "+e2.message)}}
+}
+function sight(view){
+  const P=view.projectionMatrix,M=view.transform.matrix,v=[P[8]/P[0],P[9]/P[5],-1],n=Math.hypot(...v);
+  return {o:[M[12],M[13],M[14]],d:[0,1,2].map(r=>(M[r]*v[0]+M[4+r]*v[1]+M[8+r]*v[2])/n),n};
+}
+function depthPoint(frame,view,r){
   if(!frame.getDepthInformation) return null;
   try{
     const info=frame.getDepthInformation(view); if(!info) return null;
     const d=info.getDepthInMeters(.5,.5); if(!(d>0.2&&d<8)) return null;
-    const P=view.projectionMatrix, M=view.transform.matrix;
-    const v=[P[8]*d/P[0],P[9]*d/P[5],-d];
-    return [0,1,2].map(r=>M[r]*v[0]+M[4+r]*v[1]+M[8+r]*v[2]+M[12+r]);
+    return r.o.map((o,i)=>o+r.d[i]*d*r.n);
   }catch(e){return null}
 }
-
 function tick(time,frame){
   if(!session) return;
   session.requestAnimationFrame(tick);
-  const layer=session.renderState.baseLayer;
+  const now=performance.now(),layer=session.renderState.baseLayer;
   gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  const pose=frame.getViewerPose(space); aim=null;
+  const pose=frame.getViewerPose(space); aim=ray=null;
   if(pose&&!pose.emulatedPosition){
+    const view0=pose.views[0]; if(!hitAsked) askHit(view0.projectionMatrix);
+    ray=sight(view0);
     let w=null;
-    if(useDepth) w=depthPoint(frame,pose.views[0]);
-    else{const h=frame.getHitTestResults(hitSource)[0];const hp=h&&h.getPose(space);if(hp){const q=hp.transform.position;w=[q.x,q.y,q.z]}}
-    if(w) aim={x:w[0],y:-w[2],z:w[1],src:useDepth?"depth":"hit"};
-    const data=new Float32Array(S.pts.flatMap(p=>[p.x,p.z,-p.y]));
-    gl.useProgram(prog);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
-    const a=gl.getAttribLocation(prog,"p");gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
-    for(const view of pose.views){
-      const vp=layer.getViewport(view);gl.viewport(vp.x,vp.y,vp.width,vp.height);
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog,"P"),false,view.projectionMatrix);
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog,"V"),false,view.transform.inverse.matrix);
-      gl.drawArrays(gl.POINTS,0,data.length/3);
-    }
+    if(useDepth) w=depthPoint(frame,view0,ray);
+    else if(hitSource){const h=frame.getHitTestResults(hitSource)[0],hp=h&&h.getPose(space);if(hp){const q=hp.transform.position;w=[q.x,q.y,q.z]}}
+    if(w) aim={x:w[0],y:-w[2],z:w[1]};
+    buf60.push({t:now,aim,ray});while(buf60.length&&buf60[0].t<now-1500) buf60.shift();
+    render(pose,layer);
   }
-  $("drop").disabled=!aim;$("cross").className=aim?"ok":"";
-  let t=!pose||pose.emulatedPosition?"Tracking lost. Slow down and aim at textured ground.":!aim?(useDepth?"No depth here. Move the phone side to side, or switch method.":"Looking for ground…"):`${S.pts.length} points · next: ${type}`;
-  if(aim&&measuring){
-    if(!mA) t="Measure: aim at the first spot, tap Drop point";
-    else{const b=mB||aim;t=`Measure: ${(Math.hypot(b.x-mA.x,b.y-mA.y)*FT).toFixed(2)} ft, height ${((b.z-mA.z)*FT).toFixed(2)} ft`}
-  }else if(aim&&S.pts.length) t+=` · ${(Math.hypot(aim.x-S.pts.at(-1).x,aim.y-S.pts.at(-1).y)*FT).toFixed(1)} ft from last`;
-  if(performance.now()<noteUntil) t=note;
+  if(busy&&now>=busy.t0+POST) finish();
+  ui();$("cross").className=(multi?ray:aim)?"ok":"";
+  let t;
+  if(!ray) t="Tracking lost. Slow down and aim at textured ground.";
+  else if(multi) t=!shots.length?"Multi-shot: put the crosshair on a corner and capture.":
+    shots.length<2?"Now step sideways a few feet, aim at the same corner, capture again.":
+    !fix||!fix.front||fix.ang<8?"Those views are too similar. Step farther to the side and add a shot.":
+    !fix.ok?`Shots disagree by ${(fix.miss*FT*12).toFixed(0)} in. Undo one and re-aim.`:"Got it. Save, or add another shot from a new angle.";
+  else if(!aim) t=useDepth?"No depth here. Move the phone side to side, or turn Depth off.":"Looking for a surface…";
+  else if(measuring){
+    if(!mA) t="Measure: aim at the first spot.";
+    else{const b=mB||aim;t=`Measure: ${(plan(b,mA)*FT).toFixed(2)} ft, height ${((b.z-mA.z)*FT).toFixed(2)} ft`}
+  }else if(!S.pts.length) t="Aim at a permanent mark. This is point 1.";
+  else t=`${S.pts.length} points · ${(plan(aim,S.pts.at(-1))*FT).toFixed(1)} ft from last`;
+  if(now<noteUntil) t=note;
   if($("top").textContent!==t) $("top").textContent=t;
 }
-
-function setType(t){
-  type=t;for(const b of $("types").children) b.className=b.textContent===t?"sel":"";
-  $("dbhrow").style.display=t==="tree"?"flex":"none";$("dv").textContent=`Trunk ${dbh} in`;
+function render(pose,layer){
+  const w=p=>[p.x,p.z,-p.y],sets=[];
+  const L={};for(const p of S.pts) if(p.type==="line") (L[p.line]||=[]).push(p);
+  for(const v of Object.values(L)){const a=v.map(w);if(v[0].closed)a.push(a[0]);sets.push([gl.LINE_STRIP,a,[1,.4,1,1]])}
+  const o=openPts();if(o.length&&aim&&mode()==="line"&&!measuring) sets.push([gl.LINES,[w(o.at(-1)),w(aim)],[1,1,1,1]]);
+  if(measuring&&mA&&(mB||aim)) sets.push([gl.LINES,[w(mA),w(mB||aim)],[1,1,0,1]]);
+  sets.push([gl.POINTS,S.pts.map(w),[1,.6,0,1]]);
+  if(fix&&fix.ok) sets.push([gl.POINTS,[fix.p],[.2,1,.5,1]]);
+  gl.useProgram(prog);gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  const U=n=>gl.getUniformLocation(prog,n),a=gl.getAttribLocation(prog,"p");gl.enableVertexAttribArray(a);
+  for(const view of pose.views){
+    const vp=layer.getViewport(view);gl.viewport(vp.x,vp.y,vp.width,vp.height);
+    gl.uniformMatrix4fv(U("P"),false,view.projectionMatrix);gl.uniformMatrix4fv(U("V"),false,view.transform.inverse.matrix);
+    gl.lineWidth(4);
+    for(const [m,pts,c] of sets){ if(!pts.length) continue;
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts.flat()),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
+      gl.uniform4fv(U("C"),c);gl.uniform1f(U("D"),m===gl.POINTS?1:0);gl.drawArrays(m,0,pts.length)}
+  }
 }
-for(const t of TYPES){const b=document.createElement("button");b.textContent=t;b.onclick=()=>setType(t);$("types").appendChild(b)}
-const setDbh=v=>{dbh=Math.max(1,v);$("dv").textContent=`Trunk ${dbh} in`};
-$("dm").onclick=()=>setDbh(dbh-1);$("dp").onclick=()=>setDbh(dbh+1);
-function setMeasure(on){measuring=on;mA=mB=null;$("meas").className=on?"sel":""}
-$("meas").onclick=()=>setMeasure(!measuring);
-const buzz=()=>navigator.vibrate&&navigator.vibrate(30);
-$("drop").onclick=()=>{
-  if(!aim) return;
-  if(measuring){if(!mA||mB){mA={...aim};mB=null}else mB={...aim};buzz();return}
-  const t=S.pts.length?type:"control";
-  S.pts.push({...aim,type:t,line:S.line,dbh,note:""});S.hist.push("pt");save();buzz();
-  if(S.pts.length===1) setType("ground");
-};
-$("check").onclick=()=>{
-  if(!aim){say("No ground found yet.");return}
-  let best=-1,bd=2;
-  S.pts.forEach((p,i)=>{if(p.type==="control"){const d=Math.hypot(aim.x-p.x,aim.y-p.y);if(d<bd){bd=d;best=i}}});
-  if(best<0){say("No control point within 6 ft. Aim at the mark itself.");return}
-  const c={ref:best,after:S.pts.length,at:{x:aim.x,y:aim.y,z:aim.z}};
-  S.checks.push(c);S.hist.push("check");save();buzz();say("Checked "+checkText(c));
-};
-$("brk").onclick=()=>{S.line++;save();say("Next building, fence, edge or outline point starts a new line.")};
-$("shut").onclick=()=>{
-  const v=S.pts.filter(p=>p.line===S.line&&p.type===type);
-  if(!LINES.includes(type)||v.length<3){say("Pick building, fence, edge or outline and drop at least 3 points.");return}
-  v.forEach(p=>p.closed=true);S.line++;save();say("Shape closed.");
-};
-$("undo").onclick=()=>{
-  const h=S.hist.pop();
-  if(h==="check") S.checks.pop();else if(h==="pt") S.pts.pop();
-  save();say(h?"Removed last "+(h==="pt"?"point":"check"):"Nothing to undo");
-};
-$("mode").onclick=()=>{useDepth=!useDepth;$("mode").textContent="Method: "+(useDepth?"depth":"hit test")};
-$("done").onclick=()=>session&&session.end();
-draw();
+ui();draw();
 </script></body></html>
